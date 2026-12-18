@@ -7,7 +7,7 @@ const PDF_SIGNATURE = Buffer.from("%PDF-", "ascii");
 const MULTER_ERROR_MESSAGES = {
   LIMIT_FILE_SIZE: "Each file must be 10 MB or smaller.",
   LIMIT_FILE_COUNT: "A maximum of 5 files is allowed per request.",
-  LIMIT_UNEXPECTED_FILE: "Too many files or unexpected upload field.",
+  LIMIT_UNEXPECTED_FILE: "Too many files (max 5) or unexpected upload field.",
 };
 
 const upload = multer({
@@ -18,7 +18,7 @@ const upload = multer({
   },
 });
 
-function hasPdfSignature(buffer) {
+export function hasPdfSignature(buffer) {
   return (
     Buffer.isBuffer(buffer) &&
     buffer.length >= PDF_SIGNATURE.length &&
@@ -26,7 +26,7 @@ function hasPdfSignature(buffer) {
   );
 }
 
-const parseMultipartFiles = upload.any();
+const parseMultipartFiles = upload.array("files", MAX_FILES);
 
 export function uploadPdfMiddleware(req, res, next) {
   parseMultipartFiles(req, res, (err) => {
