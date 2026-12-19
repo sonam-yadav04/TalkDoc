@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Document } from "@langchain/core/documents";
 import { InMemoryVectorRepo} from "../src/services/vectorStore.service.js";
-import { FakeEmbeddings } from "./helpers/fakeEmbeddings.js";
+import { FakeEmbeddings } from "./fakeEmbedding.js";;
 
 const doc = (text, docId, page = 1) =>
   new Document({ pageContent: text, metadata: { docId, filename: `${docId}.pdf`, page } });
