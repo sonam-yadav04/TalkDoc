@@ -1,34 +1,73 @@
 import express from "express";
+import helmet from "helmet";
 import cors from "cors";
-import documentRoutes from "./routes/document.routes.js";
+import rateLimit from "express-rate-limit";
+import multer from "multer";
+import { env } from "./config/env.js";
+import documentRoutes from "./routes/document.routes.js"; 
 
 const app = express();
 
-app.use(cors());
-app.use(express.json());
+app.use(helmet());
 
-app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "TalkDoc API is running",
-  });
+app.use(
+  cors({
+    origin: env.clientOrigin,
+    methods: ["GET", "POST", "DELETE"],
+    allowedHeaders: ["Content-Type", "x-workspace-id", "x-workspace-token"],
+  })
+);
+
+app.use(express.json({ limit: "10kb" }));
+
+app.use(
+  "/api",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 200,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    handler: (_req, res) =>
+      res.status(429).json({
+        error: { code: "RATE_LIMITED", message: "Too many requests. Please slow down and try again shortly." },
+      }),
+  })
+);
+
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
 });
 
 app.use("/api/documents", documentRoutes);
 
+app.use((_req, res) => {
+  res.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found." } });
+});
+
+
 app.use((err, req, res, next) => {
-  if (res.headersSent) {
-    return next(err);
+  let status = err.status || 500;
+  let code = err.code || "INTERNAL_ERROR";
+  let message = status < 500 ? err.message : "Something went wrong. Please try again.";
+
+  if (err instanceof multer.MulterError) {
+    status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    code = err.code;
+    message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? `Each PDF must be ${env.limits.maxFileSizeBytes / (1024 * 1024)} MB or smaller.`
+        : err.code === "LIMIT_FILE_COUNT"
+        ? `You can upload at most ${env.limits.maxFiles} PDFs at once.`
+        : "Invalid upload request.";
+  } else if (err.type === "entity.parse.failed") {
+    status = 400;
+    code = "INVALID_JSON";
+    message = "Request body is not valid JSON.";
   }
 
-  const status = err?.status >= 400 && err?.status < 500 ? err.status : 500;
-  const message =
-    status === 400 ? "Invalid request payload." : "Internal server error.";
+  console.error(`[error] ${req.method} ${req.path} -> ${status} ${err.name}: ${err.message}`);
 
-  return res.status(status).json({
-    success: false,
-    message,
-  });
+  res.status(status).json({ error: { code, message } });
 });
 
 export default app;

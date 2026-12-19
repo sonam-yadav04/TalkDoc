@@ -1,15 +1,8 @@
-import path from "path";
-import { fileURLToPath } from "url";
-import dotenv from "dotenv";
 import app from "./app.js";
+import { env, assertEnv } from "./config/env.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+assertEnv();
 
-dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-  console.log(`TalkDoc server is running on port ${PORT}`);
+app.listen(env.port, () => {
+  console.log(`TalkDoc server running on port ${env.port}`);
 });
