@@ -4,8 +4,8 @@ import cors from "cors";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { env } from "./config/env.js";
-import documentRoutes from "./routes/document.routes.js"; 
-import {AppError} from "./utils/AppError.js"
+import documentRoutes from "./routes/document.routes.js";
+import { AppError } from "./utils/AppError.js"
 
 const app = express();
 
@@ -50,30 +50,31 @@ app.use((err, req, res, next) => {
   let message = "Something went wrong. Please try again.";
 
   if (err instanceof AppError) {
-    ({ status, code, message } = err);}
+    ({ status, code, message } = err);
+  }
 
-   else if(err instanceof multer.MulterError) {
+  else if (err instanceof multer.MulterError) {
     status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     code = err.code;
     message =
       err.code === "LIMIT_FILE_SIZE"
         ? `Each PDF must be ${env.limits.maxFileSizeBytes / (1024 * 1024)} MB or smaller.`
         : err.code === "LIMIT_FILE_COUNT"
-        ? `You can upload at most ${env.limits.maxFiles} PDFs at once.`
-        : "Invalid upload request.";
+          ? `You can upload at most ${env.limits.maxFiles} PDFs at once.`
+          : "Invalid upload request.";
   } else if (err.type === "entity.parse.failed") {
     status = 400;
     code = "INVALID_JSON";
     message = "Request body is not valid JSON.";
-  } else if (err.type === "entity.too.large"){
+  } else if (err.type === "entity.too.large") {
     status = 413;
     code = "BODY_TOO_LARGE";
-    message ="request body is too large"
+    message = "request body is too large"
 
-  }else if (Number.isInteger(EvalError.status) && err.status >= 400 && err.status < 500){
-     status = err.status ;
+  } else if (Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+    status = err.status;
     code = "Bad_REQUEST";
-    message ="invalid request"
+    message = "invalid request"
 
   }
 
