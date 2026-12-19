@@ -50,3 +50,5 @@ desktop.ini
 *.sqlite
 *.sqlite3
 uploads/
+fake.pdf
+notes.txt
