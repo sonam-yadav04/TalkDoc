@@ -1,16 +1,4 @@
-/**
- * PII / secret redaction.
- *
- * Runs on PDF text BEFORE chunking and embedding, and again on the user's
- * question and on the LLM's answer. Nothing sensitive reaches the embedding
- * model, the vector store or the chat model.
- *
- * Honest limits: this is pattern based. It catches structured identifiers and
- * "label: value" secrets. It does NOT catch free-form personal facts such as
- * names or home addresses. Documented as a known limitation.
- */
 
-// Luhn checksum, so random 16-digit numbers are not flagged as cards.
 export function passesLuhn(digits) {
   let sum = 0;
   let alt = false;
@@ -28,23 +16,19 @@ export function passesLuhn(digits) {
 
 const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
 
-// Order matters: most specific / most dangerous first.
 const RULES = [
   {
     type: "OTP",
-    // "Your OTP is 482913", "OTP 482913", "verification code: 1234"
     regex: /\b(otp|one[\s-]?time[\s-]?(?:password|pin|code)|verification[\s-]?code)\b([^\d\n]{0,20})(\d{4,8})\b/gi,
     replace: (_m, label, between) => `${label}${between}[REDACTED_OTP]`,
   },
   {
     type: "CVV",
-    // "CVV 123" (no separator). "CVV: 123" is handled by the SECRET rule below.
     regex: /\b(cvv2?|cvc2?)(\s+)(\d{3,4})\b/gi,
     replace: (_m, label, sep) => `${label}${sep}[REDACTED_CVV]`,
   },
   {
     type: "SECRET",
-    // "password: abc123", "pin is 4821", "api key = xyz". Keeps the label, hides the value.
     regex:
       /\b(password|passwd|passcode|pwd|pin|cvv|cvc|secret|api[\s_-]?key|access[\s_-]?token|auth[\s_-]?token)\b(\s*(?:is|was|:|=|-|–)\s*)(\S{3,})/gi,
     // "password is required" must NOT match: with a word/dash separator the
