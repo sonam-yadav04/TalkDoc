@@ -1,60 +1,90 @@
 import multer from "multer";
+import rateLimit from "express-rate-limit";
+import { env } from "../config/env.js";
+import { AppError } from "../utils/AppError.js";
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_FILES = 5;
+const FIELD_NAME = "files"; // must match formData.append("files", file) in React
+const UPLOADS_PER_WINDOW = 10;
+const MAX_CONCURRENT_UPLOADS = 3;
 const PDF_SIGNATURE = Buffer.from("%PDF-", "ascii");
 
-const MULTER_ERROR_MESSAGES = {
-  LIMIT_FILE_SIZE: "Each file must be 10 MB or smaller.",
-  LIMIT_FILE_COUNT: "A maximum of 5 files is allowed per request.",
-  LIMIT_UNEXPECTED_FILE: "Too many files (max 5) or unexpected upload field.",
-};
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: MAX_FILE_SIZE_BYTES,
-    files: MAX_FILES,
-  },
+// 1. Upload-specific rate limit (stricter than the global one in app.js).
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: UPLOADS_PER_WINDOW,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({
+      error: { code: "UPLOAD_RATE_LIMITED", message: "Too many uploads. Please wait a few minutes and try again." },
+    }),
 });
 
-export function hasPdfSignature(buffer) {
-  return (
-    Buffer.isBuffer(buffer) &&
-    buffer.length >= PDF_SIGNATURE.length &&
-    buffer.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE)
-  );
+// 2. Cap simultaneous uploads so concurrent 50 MB requests can't exhaust RAM.
+let inFlight = 0;
+function limitConcurrentUploads(_req, res, next) {
+  if (inFlight >= MAX_CONCURRENT_UPLOADS) {
+    res.set("Retry-After", "5");
+    return next(
+      new AppError(503, "SERVER_BUSY", "The server is busy processing other uploads. Please try again in a moment.")
+    );
+  }
+  inFlight += 1;
+  let released = false;
+  const release = () => {
+    if (!released) {
+      released = true;
+      inFlight -= 1;
+    }
+  };
+  res.on("close", release); // fires on normal finish AND aborted connections
+  next();
 }
 
-const parseMultipartFiles = upload.array("files", MAX_FILES);
-
-export function uploadPdfMiddleware(req, res, next) {
-  parseMultipartFiles(req, res, (err) => {
-    if (err) {
-      if (err instanceof multer.MulterError) {
-        const message =
-          MULTER_ERROR_MESSAGES[err.code] || "Invalid file upload request.";
-        return res.status(400).json({ success: false, message });
-      }
-
-      return res.status(500).json({
-        success: false,
-        message: "Failed to process file upload.",
-      });
+// 3 + 4. Multer in memory with hard limits and an early type filter.
+const receiveFiles = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: env.limits.maxFileSizeBytes,
+    files: env.limits.maxFiles,
+    fields: 5,
+    fieldSize: 1024,
+    parts: env.limits.maxFiles + 5,
+  },
+  fileFilter: (_req, file, cb) => {
+    const looksLikePdf = file.mimetype === "application/pdf" && /\.pdf$/i.test(file.originalname);
+    if (!looksLikePdf) {
+      return cb(new AppError(415, "UNSUPPORTED_FILE_TYPE", "Only PDF files are allowed."));
     }
+    cb(null, true);
+  },
+}).array(FIELD_NAME, env.limits.maxFiles);
 
-    const files = Array.isArray(req.files) ? req.files : [];
-    const hasInvalidFile = files.some((file) => !hasPdfSignature(file.buffer));
-
-    if (hasInvalidFile) {
-      return res.status(400).json({
-        success: false,
-        message: "Only valid PDF files are allowed.",
-      });
-    }
-
-    return next();
-  });
+function sanitizeFilename(name) {
+  const base = String(name ?? "").split(/[\\/]/).pop();
+  const cleaned = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "").trim().slice(0, 100);
+  return cleaned || "document.pdf";
 }
 
-export default uploadPdfMiddleware;
+// 5. Check the real bytes, not just what the client claims.
+function validatePdfFiles(req, _res, next) {
+  const files = req.files;
+  if (!Array.isArray(files) || files.length === 0) {
+    return next(new AppError(400, "NO_FILE", "Please attach at least one PDF."));
+  }
+
+  for (const file of files) {
+    const startsLikePdf =
+      file.buffer.length > PDF_SIGNATURE.length &&
+      file.buffer.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE);
+
+    if (!startsLikePdf) {
+      return next(new AppError(400, "INVALID_PDF", "One of the files is not a valid PDF."));
+    }
+    file.safeName = sanitizeFilename(file.originalname);
+  }
+  next();
+}
+
+// Express accepts an array of middlewares, so the route file doesn't change.
+export default [uploadLimiter, limitConcurrentUploads, receiveFiles, validatePdfFiles];
