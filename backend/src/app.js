@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { env } from "./config/env.js";
 import documentRoutes from "./routes/document.routes.js"; 
+import {AppError} from "./utils/AppError.js"
 
 const app = express();
 
@@ -17,9 +18,11 @@ app.use(
     allowedHeaders: ["Content-Type", "x-workspace-id", "x-workspace-token"],
   })
 );
-
 app.use(express.json({ limit: "10kb" }));
 
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
 app.use(
   "/api",
   rateLimit({
@@ -34,10 +37,6 @@ app.use(
   })
 );
 
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
-
 app.use("/api/documents", documentRoutes);
 
 app.use((_req, res) => {
@@ -46,11 +45,14 @@ app.use((_req, res) => {
 
 
 app.use((err, req, res, next) => {
-  let status = err.status || 500;
-  let code = err.code || "INTERNAL_ERROR";
-  let message = status < 500 ? err.message : "Something went wrong. Please try again.";
+  let status = 500;
+  let code = "INTERNAL_ERROR";
+  let message = "Something went wrong. Please try again.";
 
-  if (err instanceof multer.MulterError) {
+  if (err instanceof AppError) {
+    ({ status, code, message } = err);}
+
+   else if(err instanceof multer.MulterError) {
     status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     code = err.code;
     message =
@@ -63,6 +65,16 @@ app.use((err, req, res, next) => {
     status = 400;
     code = "INVALID_JSON";
     message = "Request body is not valid JSON.";
+  } else if (err.type === "entity.too.large"){
+    status = 413;
+    code = "BODY_TOO_LARGE";
+    message ="request body is too large"
+
+  }else if (Number.isInteger(EvalError.status) && err.status >= 400 && err.status < 500){
+     status = err.status ;
+    code = "Bad_REQUEST";
+    message ="invalid request"
+
   }
 
   console.error(`[error] ${req.method} ${req.path} -> ${status} ${err.name}: ${err.message}`);
