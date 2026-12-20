@@ -6,7 +6,8 @@ import multer from "multer";
 import { env } from "./config/env.js";
 import documentRoutes from "./routes/document.routes.js";
 import { AppError } from "./utils/AppError.js"
-// import chatRouts
+import chatRoutes from  "./routes/chat.routes.js"
+import workspaceRoutes from "./routes/workspace.route.js";
 
 const app = express();
 
@@ -39,6 +40,8 @@ app.use(
 );
 
 app.use("/api/documents", documentRoutes);
+app.use("/api/chat", chatRoutes);
+app.use("/api/workspace", workspaceRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found." } });
