@@ -3,6 +3,7 @@ import Sidebar from './components/Sidebar.jsx';
 import TopBar from './components/TopBar.jsx';
 import DocumentViewer from './components/DocumentViewer.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
+import AuthPage from './components/AuthPage.jsx';
 import { AlertCircleIcon, XIcon } from './components/Icons.jsx';
 import {
   ApiError,
@@ -16,8 +17,29 @@ import {
 
 const THEME_STORAGE_KEY = 'talkdoc-theme';
 const WORKSPACE_STORAGE_KEY = 'talkdoc-workspace';
+const AUTH_USER_STORAGE_KEY = 'talkdoc-auth-user';
+const GUEST_STORAGE_KEY = 'talkdoc-guest';
 const MAX_FILES = 5;
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+
+function getAuthModeFromPath() {
+  const path = window.location.pathname.toLowerCase();
+  if (path === '/login') return 'login';
+  if (path === '/signup') return 'signup';
+  return null;
+}
+
+function getInitialAuthUser() {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.email && parsed?.name) return parsed;
+  } catch {
+    // Ignore malformed localStorage data.
+  }
+  return null;
+}
 
 function getInitialTheme() {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -47,6 +69,17 @@ function formatTime() {
 
 export default function App() {
   const [theme, setTheme] = useState(getInitialTheme);
+  const [authUser, setAuthUser] = useState(getInitialAuthUser);
+  const [isGuest, setIsGuest] = useState(
+    () => sessionStorage.getItem(GUEST_STORAGE_KEY) === '1'
+  );
+  const [authView, setAuthView] = useState(() => {
+    const fromPath = getAuthModeFromPath();
+    if (fromPath) return fromPath;
+    const hasSession =
+      Boolean(getInitialAuthUser()) || sessionStorage.getItem(GUEST_STORAGE_KEY) === '1';
+    return hasSession ? null : 'login';
+  });
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [documents, setDocuments] = useState([]);
   const [activeDocId, setActiveDocId] = useState(null);
@@ -142,9 +175,61 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const handlePopState = () => {
+      const fromPath = getAuthModeFromPath();
+      setAuthView(fromPath);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateAuth = (nextView) => {
+    setAuthView(nextView);
+    const nextPath = nextView ? `/${nextView}` : '/';
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  };
+
+  const handleAuthSuccess = (user) => {
+    localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(user));
+    sessionStorage.removeItem(GUEST_STORAGE_KEY);
+    setAuthUser(user);
+    setIsGuest(false);
+    navigateAuth(null);
+  };
+
+  const handleContinueGuest = () => {
+    sessionStorage.setItem(GUEST_STORAGE_KEY, '1');
+    setIsGuest(true);
+    navigateAuth(null);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+    sessionStorage.removeItem(GUEST_STORAGE_KEY);
+    setAuthUser(null);
+    setIsGuest(false);
+    navigateAuth('login');
+  };
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
+
+  if (authView === 'login' || authView === 'signup' || (!authUser && !isGuest)) {
+    return (
+      <AuthPage
+        mode={authView === 'signup' ? 'signup' : 'login'}
+        onSwitchMode={(nextMode) => navigateAuth(nextMode)}
+        onAuthSuccess={handleAuthSuccess}
+        onContinueGuest={handleContinueGuest}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+      />
+    );
+  }
 
   const handleTriggerUpload = () => {
     fileInputRef.current?.click();
@@ -378,6 +463,9 @@ export default function App() {
           healthStatus={healthStatus}
           hasWorkspace={Boolean(workspace)}
           onClearWorkspace={handleClearWorkspace}
+          authUser={authUser}
+          onOpenAuth={(mode) => navigateAuth(mode)}
+          onLogout={handleLogout}
           theme={theme}
           onToggleTheme={handleToggleTheme}
         />
