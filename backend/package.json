@@ -24,6 +24,7 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "install": "^0.13.0",
+    "mongoose": "^9.13.6",
     "multer": "^2.5.0",
     "npm": "^12.2.3",
     "pdf-parse": "^2.4.5",
