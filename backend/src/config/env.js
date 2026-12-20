@@ -14,7 +14,6 @@ const toPositiveInt = (value, fallback) => {
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || "development",
   port: toPositiveInt(process.env.PORT, 5000),
-    // How many proxies (like nginx) sit in front of the server. 0 = none.
   trustProxy: Number.isInteger(Number(process.env.TRUST_PROXY)) ? Number(process.env.TRUST_PROXY) : 0,
   clientOrigin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
 
@@ -46,10 +45,16 @@ export const env = Object.freeze({
     topK: 4,
     minScore: 0.25,
   }),
+
+  mongoUri: process.env.MONGO_URI || "",
+  workspaceStore: process.env.WORKSPACE_STORE === "mongo" ? "mongo" : "memory",
 });
 
 export function assertEnv() {
   if (!env.groq.apiKey) {
     throw new Error("GROQ_API_KEY is missing.");
+  }
+  if (env.workspaceStore === "mongo" && !env.mongoUri) {
+    throw new Error("WORKSPACE_STORE=mongo needs MONGO_URI in the .env file.");
   }
 }
