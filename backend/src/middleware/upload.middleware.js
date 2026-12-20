@@ -1,14 +1,14 @@
 import multer from "multer";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit"; 
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 
-const FIELD_NAME = "files"; // must match formData.append("files", file) in React
+const FIELD_NAME = "files"; 
 const UPLOADS_PER_WINDOW = 10;
 const MAX_CONCURRENT_UPLOADS = 3;
 const PDF_SIGNATURE = Buffer.from("%PDF-", "ascii");
 
-// 1. Upload-specific rate limit (stricter than the global one in app.js).
+
 const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: UPLOADS_PER_WINDOW,
@@ -20,7 +20,7 @@ const uploadLimiter = rateLimit({
     }),
 });
 
-// 2. Cap simultaneous uploads so concurrent 50 MB requests can't exhaust RAM.
+
 let inFlight = 0;
 function limitConcurrentUploads(_req, res, next) {
   if (inFlight >= MAX_CONCURRENT_UPLOADS) {
@@ -37,11 +37,10 @@ function limitConcurrentUploads(_req, res, next) {
       inFlight -= 1;
     }
   };
-  res.on("close", release); // fires on normal finish AND aborted connections
+  res.on("close", release); 
   next();
 }
 
-// 3 + 4. Multer in memory with hard limits and an early type filter.
 const receiveFiles = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -66,7 +65,6 @@ function sanitizeFilename(name) {
   return cleaned || "document.pdf";
 }
 
-// 5. Check the real bytes, not just what the client claims.
 function validatePdfFiles(req, _res, next) {
   const files = req.files;
   if (!Array.isArray(files) || files.length === 0) {
@@ -86,5 +84,4 @@ function validatePdfFiles(req, _res, next) {
   next();
 }
 
-// Express accepts an array of middlewares, so the route file doesn't change.
 export default [uploadLimiter, limitConcurrentUploads, receiveFiles, validatePdfFiles];

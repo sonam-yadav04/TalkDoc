@@ -3,9 +3,12 @@ import { OpenAIEmbeddings } from "@langchain/openai";
 import { env } from "../config/env.js";
 
 export function createEmbeddings(){
+   
     return new OpenAIEmbeddings({
         apiKey: env.openai.apiKey,
         model: env.openai.embeddingModel,
+        timeout: 15_000,
+        maxRetries: 1,
     });
 }
 
@@ -42,14 +45,18 @@ export class InMemoryVectorRepo {
 
  deleteWorkspace(workspaceId) {
     const store = this.#stores.get(workspaceId);
-    if (store) store.memoryVectors.length = 0; // empty it before dropping it
+    if (store) store.memoryVectors.length = 0; 
     this.#stores.delete(workspaceId);
   }
 }
-//  One shared repo for the whole server, created on first use.  
+
 
 let sharedRepo;
 export function getVectorRepo() {
   sharedRepo ??= new InMemoryVectorRepo(createEmbeddings());
   return sharedRepo;
+}
+
+export function setVectorRepo(repo) {
+  sharedRepo = repo;
 }
