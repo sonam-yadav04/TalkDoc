@@ -4,7 +4,6 @@ import dotenv from "dotenv";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
 const toPositiveInt = (value, fallback) => {
@@ -15,9 +14,10 @@ const toPositiveInt = (value, fallback) => {
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || "development",
   port: toPositiveInt(process.env.PORT, 5000),
+    // How many proxies (like nginx) sit in front of the server. 0 = none.
+  trustProxy: Number.isInteger(Number(process.env.TRUST_PROXY)) ? Number(process.env.TRUST_PROXY) : 0,
   clientOrigin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
 
- 
   limits: Object.freeze({
     maxFiles: 5,
     maxFileSizeBytes: 10 * 1024 * 1024,
@@ -27,9 +27,16 @@ export const env = Object.freeze({
 
   workspaceIdleMs: toPositiveInt(process.env.WORKSPACE_IDLE_MINUTES, 30) * 60 * 1000,
 
+  groq: Object.freeze({
+    apiKey: process.env.GROQ_API_KEY || "",
+    chatModel:
+      process.env.GROQ_LLM_MODEL ||
+      process.env.LLM_MODEL ||
+      "llama-3.3-70b-versatile",
+  }),
+
   openai: Object.freeze({
     apiKey: process.env.OPENAI_API_KEY || "",
-    chatModel: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
     embeddingModel: process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small",
   }),
 
@@ -37,12 +44,12 @@ export const env = Object.freeze({
     chunkSize: 1000,
     chunkOverlap: 150,
     topK: 4,
-    minScore: 0.25, 
+    minScore: 0.25,
   }),
 });
 
 export function assertEnv() {
-  if (!env.openai.apiKey) {
-    throw new Error("OPENAI_API_KEY is missing.");
+  if (!env.groq.apiKey) {
+    throw new Error("GROQ_API_KEY is missing.");
   }
 }
