@@ -1,11 +1,12 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit"; 
 import multer from "multer";
 import { env } from "./config/env.js";
 import documentRoutes from "./routes/document.routes.js";
 import { AppError } from "./utils/AppError.js"
+// import chatRouts
 
 const app = express();
 
