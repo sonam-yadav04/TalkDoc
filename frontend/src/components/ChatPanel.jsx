@@ -1,10 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
-  ChevronDownIcon,
   ChevronsRightIcon,
-  GlobeIcon,
   ImagePlusIcon,
-  MicIcon,
   RotateCwIcon,
   SendIcon,
   TalkDocLogoIcon,
@@ -154,31 +151,16 @@ export default function ChatPanel({
               onChange={(e) => onDraftChange(e.target.value)}
             />
 
-            <button type="button" className="lang-pill" aria-label="Select language">
-              <GlobeIcon />
-              <span>English</span>
-              <ChevronDownIcon size={13} />
-            </button>
-
             <button
               type="submit"
-              className="composer-icon-btn send-btn"
+              className="composer-send-btn"
               disabled={!hasDocuments || !draftMessage.trim() || isSending}
               aria-label="Send message"
               title="Send message"
             >
-              <SendIcon />
+              <SendIcon size={15} />
             </button>
           </div>
-
-          <button
-            type="button"
-            className="mic-btn"
-            aria-label="Voice input"
-            title="Voice input"
-          >
-            <MicIcon />
-          </button>
         </form>
       </div>
     </section>
