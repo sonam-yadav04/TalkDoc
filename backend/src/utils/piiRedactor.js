@@ -31,8 +31,7 @@ const RULES = [
     type: "SECRET",
     regex:
       /\b(password|passwd|passcode|pwd|pin|cvv|cvc|secret|api[\s_-]?key|access[\s_-]?token|auth[\s_-]?token)\b(\s*(?:is|was|:|=|-|–)\s*)(\S{3,})/gi,
-    // "password is required" must NOT match: with a word/dash separator the
-    // value has to contain a digit or symbol. ":" and "=" always count.
+    
     validate: (_m, _label, sep, value) =>
       !value.startsWith("[REDACTED_") && (/[:=]/.test(sep) || /[^A-Za-z]/.test(value)),
     replace: (_m, label, sep) => `${label}${sep}[REDACTED_SECRET]`,
@@ -92,8 +91,7 @@ export function redactPII(input) {
     return { text: input ?? "", counts, total: 0 };
   }
 
-  // Normalise look-alike characters (full-width digits etc.) and strip
-  // zero-width characters, so simple obfuscation doesn't slip past the rules.
+  
   let text = input.normalize("NFKC").replace(ZERO_WIDTH, "");
 
   for (const rule of RULES) {
