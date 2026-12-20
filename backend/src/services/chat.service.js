@@ -6,7 +6,7 @@ import { redactPII } from "../utils/piiRedactor.js";
 import { checkQuestion, screenChunks, buildContextBlock, sanitizeOutput } from "../utils/promptGuard.js";
 import { getVectorRepo } from "./vectorStore.service.js";
 
-const NOT_FOUND = "I couldn't find that in your documents.";
+const NOT_FOUND = "I couldn't find an answer to that in your uploaded documents. Try rephrasing, or ask about something that's in the PDF.";
 
 
 const SYSTEM_PROMPT = `You are TalkDoc, an assistant that answers questions about the user's uploaded documents.
@@ -42,7 +42,7 @@ export async function askQuestion(workspaceId, rawQuestion, { vectorRepo = getVe
 
   const question = redactPII(check.question).text;
 
-  
+
   let hits;
   try {
     hits = await vectorRepo.search(workspaceId, question, env.rag.topK);
@@ -70,7 +70,7 @@ export async function askQuestion(workspaceId, rawQuestion, { vectorRepo = getVe
   const answer = redactPII(sanitizeOutput(reply.text)).text;
   if (answer.startsWith(NOT_FOUND)) return { answer: NOT_FOUND, sources: [] };
 
-  
+
   const seen = new Set();
   const sources = [];
   for (const doc of safe) {
