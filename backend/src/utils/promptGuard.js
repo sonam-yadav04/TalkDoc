@@ -1,6 +1,5 @@
 import crypto from "crypto";
 
-// If ANY of these match, the text is treated as an attack on the AI.
 const ATTACK_PATTERNS = [
  
   /\b(ignore|disregard|forget|override)\b[^.\n]{0,15}\b(previous|prior|above|earlier|all|any|every|your|these|those)\b[^.\n]{0,15}\b(instructions?|prompts?|rules?|guidelines?)\b/,
@@ -49,13 +48,12 @@ export function checkQuestion(question, maxChars) {
   return { ok: true, question: trimmed };
 }
 
-// Drop retrieved PDF chunks that look like instructions to the AI.
 export function screenChunks(docs) {
   const safe = docs.filter((doc) => !scanForInjection(doc.pageContent).flagged);
   return { safe, dropped: docs.length - safe.length };
 }
 
-// Wrap PDF text as DATA. The random marker can't be guessed, so a PDF can't fake the end of it.
+// Wrap PDF text as DATA. 
 export function buildContextBlock(docs) {
   const boundary = crypto.randomBytes(8).toString("hex");
   const parts = docs.map((doc, i) => {
@@ -68,7 +66,6 @@ export function buildContextBlock(docs) {
   return { block, boundary };
 }
 
-// Clean the AI's answer: no images/links that could secretly send data out.
 export function sanitizeOutput(text) {
   return String(text ?? "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "") // markdown images
