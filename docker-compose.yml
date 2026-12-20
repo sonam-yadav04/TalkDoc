@@ -20,6 +20,8 @@ services:
     environment:
       NODE_ENV: production
       TRUST_PROXY: "1"
+      HF_CACHE_DIR: /models
+      WORKSPACE_STORE: mongo
       MONGO_URI: mongodb://${MONGO_USER:-talkdoc}:${MONGO_PASS:?MONGO_PASS is required}@mongo:27017/talkdoc?authSource=admin
     depends_on:
       mongo:
@@ -31,7 +33,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1g
+    mem_limit: 2g
+    volumes:
+      - models:/models 
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -51,3 +55,4 @@ services:
 
 volumes:
   mongo_data:
+  models:
