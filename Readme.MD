@@ -1,227 +1,224 @@
 # TalkDoc
 
-**TalkDoc** is a full-stack document Q&A application that lets users upload PDF files, preview them, and ask questions grounded in their contents. It combines a **React + Vite** workspace UI (with Light/Dark themes and local Login/Signup) with a **Node.js + Express 5** RAG backend powered by **Groq**, in-memory/local vector retrieval, PII redaction, and per-workspace isolation.
+**Chat with your PDFs, privately.** TalkDoc is a MERN-style app (React + Express + MongoDB) where you upload up to 5 PDFs and ask questions. Answers come only from your documents, with page-number citations. Sensitive data is masked *before* it is indexed or sent to the LLM.
+
+> Built as a software developer intern assessment. Security was the top priority; every design choice below is explained so I can defend it.
+
+<!-- TODO: add screenshots in docs/screenshots/ and link them here -->
+<!-- ![Workspace](docs/screenshots/workspace.png) -->
 
 ---
 
 ## Features
 
-- **PDF upload & text extraction** – Upload up to 5 PDFs per workspace (10 MB max per file) with `%PDF-` magic-byte validation and page-by-page text extraction.
-- **Grounded RAG chat** – Answers questions strictly from retrieved PDF chunks via Groq (`ChatGroq`) with clickable page-number source citations.
-- **Semantic search with zero-key fallback** – Uses `LocalEmbeddings` (unigram/bigram hashed vectors) out of the box when no `OPENAI_API_KEY` is configured, or `OpenAIEmbeddings` when provided.
-- **Workspace isolation** – Each guest session receives a unique `workspaceId` and SHA-256-hashed token (`x-workspace-id` / `x-workspace-token`), isolating documents and vectors per user.
-- **PII redaction & prompt-injection guard** – Automatically masks sensitive patterns (OTPs, secrets, emails, phone numbers, Aadhaar, card numbers via Luhn check) before indexing and screens retrieved chunks against prompt-injection attacks.
-- **Secure memory & rate limiting** – Uploaded PDF buffers are zeroed from memory immediately after ingestion; `helmet`, `cors`, `express-rate-limit`, and `trust proxy` protect `/api` endpoints.
-- **Frontend workspace UI** – Three-pane TalkDoc interface (sidebar document list & search history, live PDF preview / metadata card, chat panel) with Warm Paper Light & Warm Obsidian Dark themes, plus frontend-only Login/Signup and Guest mode.
-- **Docker & Nginx ready** – Multi-container setup with Nginx serving the React build and proxying `/api/` to the hardened, read-only backend alongside MongoDB.
+- **Upload PDFs**: up to 5 per workspace, 10 MB each, checked by real `%PDF-` file signature (not just the extension), 200-page cap, 30 s parse timeout.
+- **Cited answers**: retrieval (top 4 chunks) → Groq LLM → answer plus clickable page sources. If nothing relevant is found, it says so instead of guessing.
+- **PII redaction before anything else**: OTPs, passwords/PINs, API keys, JWTs, emails, phone numbers, Aadhaar, PAN, card numbers (Luhn-checked), IFSC, UPI and more are masked *before* chunking, embedding and prompting. The user's question and the model's answer are redacted too.
+- **Prompt-injection defence**: questions and retrieved chunks are scanned; retrieved text is wrapped in a random-boundary "untrusted data" block; the system prompt only trusts our instructions; the output is sanitised.
+- **Private workspaces without login**: each visitor gets a random workspace ID and a secret token. Only the token's SHA-256 hash is stored.
+- **Instant delete**: `DELETE /api/workspace` wipes the workspace; idle workspaces are removed automatically after 30 minutes.
+- **MongoDB storage** (optional switch): workspace records and PDF details are saved in MongoDB.
+- **Hardening**: helmet, CORS allow-list, rate limits (global, upload, chat), 10 KB JSON limit, raw PDF bytes zeroed after ingestion, read-only Docker container.
 
 ---
 
-## Technologies Used
+## Tech stack
 
 | Layer | Technology |
-|-------|------------|
-| Frontend | React 19, Vite 8, CSS Custom Properties (Light/Dark themes) |
-| Runtime & Backend | Node.js (v22+, ES Modules), Express 5 |
-| LLM & RAG | `@langchain/groq`, `@langchain/core`, `@langchain/classic`, `@langchain/textsplitters`, `@langchain/openai` |
-| PDF Processing | `pdf-parse` (v2), `pdfkit` (tests) |
-| Security | `helmet`, `cors`, `express-rate-limit`, `multer` (memory storage) |
-| Database / Containers | MongoDB 7 (`mongoose` installed), Docker, Docker Compose, Nginx |
-| Testing | Node.js built-in `node:test`, `node:assert/strict`, `supertest` |
+|---|---|
+| Frontend | React 19, Vite, plain CSS (light/dark themes) |
+| Backend | Node.js 22+, Express 5, ES modules |
+| AI / RAG | LangChain.js (`@langchain/core`, `textsplitters`, `classic`), Groq (`@langchain/groq`) |
+| PDF | `pdf-parse` v2 |
+| Database | MongoDB 7 via Mongoose |
+| Security | helmet, cors, express-rate-limit, multer (memory storage) |
+| Infra | Docker Compose, Nginx |
+| Tests | `node:test`, `supertest` |
 
 ---
 
-## Project Directory Structure
+## Architecture
+
+```
+Browser (React)
+   │  /api/*   (headers: x-workspace-id, x-workspace-token)
+   ▼
+Nginx (Docker) ──► Express API
+                      │
+   upload ──► pdf.service ─► piiRedactor ─► text splitter ─► embeddings ─► vector store (memory)
+                      │                                                         │
+   chat ───► promptGuard ─► piiRedactor ─► search top-4 ─────────────────────────┘
+                      │            └─► screen chunks ─► Groq LLM ─► clean answer + sources
+                      ▼
+              workspace.service  (rules: token check, 5-PDF limit, idle cleanup)
+                      │
+              store (one line in .env chooses)
+               ├─ MemoryWorkspaceStore   (default)
+               └─ MongoWorkspaceStore ──► MongoDB
+```
+
+**Key idea:** `workspace.service.js` holds the rules, and a *store* holds the data. Both stores have the same methods, so switching between memory and MongoDB is a `.env` setting (`WORKSPACE_STORE=mongo`), not a code change.
+
+### What is stored where
+
+| Data | Where | Notes |
+|---|---|---|
+| Workspace ID, **hash** of token, last-active time | Memory or MongoDB | raw token is never stored |
+| PDF details: filename, size, pages, chunk count, redaction counts | Memory or MongoDB | **never PDF text** (the schema has no text field) |
+| Chunk text and vectors | Server memory only | lost on restart |
+| Raw PDF bytes | Never stored | held in RAM during upload, zeroed afterwards |
+
+---
+
+## Project structure
 
 ```text
 TalkDoc/
 ├── backend/
 │   ├── src/
-│   │   ├── app.js                         # Express app: trust proxy, helmet, CORS, rate limit, routes, error handler
-│   │   ├── server.js                      # Server startup, env assertion, and idle workspace sweeper
+│   │   ├── app.js                      # Express app: helmet, CORS, rate limit, routes, error handler
+│   │   ├── server.js                   # Startup: env check, optional MongoDB connect, idle sweeper
 │   │   ├── config/
-│   │   │   ├── env.js                     # Root .env loader and validated configuration
-│   │   │   ├── database.js                # MongoDB connection placeholder
-│   │   │   └── chroma.js                  # Chroma configuration placeholder
-│   │   ├── controllers/
-│   │   │   ├── chat.controller.js         # Handles POST /api/chat
-│   │   │   ├── document.controller.js     # Handles PDF upload, listing, and deletion
-│   │   │   ├── session.controller.js      # Session controller placeholder
-│   │   │   └── workspace.controller.js    # Handles DELETE /api/workspace
+│   │   │   ├── env.js                  # Loads root .env, validated settings
+│   │   │   └── database.js             # MongoDB connection
+│   │   ├── controllers/                # chat, document, workspace handlers
 │   │   ├── middleware/
-│   │   │   ├── auth.middleware.js         # requireWorkspace and optionalWorkspace header auth
-│   │   │   └── upload.middleware.js       # Upload limiter, concurrency cap, Multer memory storage, %PDF- check
+│   │   │   ├── auth.middleware.js      # workspace id + token check
+│   │   │   └── upload.middleware.js    # upload limits, PDF signature check
 │   │   ├── models/
-│   │   │   └── Document.js                # Document model placeholder
-│   │   ├── routes/
-│   │   │   ├── chat.routes.js             # Chat route + chat rate limiter
-│   │   │   ├── document.routes.js         # Document upload, list, and delete routes
-│   │   │   └── workspace.route.js         # Workspace deletion route
+│   │   │   └── Workspace.js            # Mongoose schema (workspace + PDF notes)
+│   │   ├── stores/
+│   │   │   ├── memoryWorkspaceStore.js # workspaces in RAM
+│   │   │   └── mongoWorkspaceStore.js  # workspaces in MongoDB
+│   │   ├── routes/                     # chat, documents, workspace
 │   │   ├── services/
-│   │   │   ├── chat.service.js            # RAG pipeline with ChatGroq, promptGuard, and piiRedactor
-│   │   │   ├── ingest.service.js          # Extract -> redact -> split -> embed -> store -> wipe buffer
-│   │   │   ├── pdf.service.js             # In-memory PDF text extraction and page limits
-│   │   │   ├── vectorStore.service.js     # InMemoryVectorRepo + LocalEmbeddings / OpenAIEmbeddings
-│   │   │   └── workSpace.service.js       # In-memory workspace registry, token auth, and idle cleanup
+│   │   │   ├── workspace.service.js    # rules: tokens, 5-PDF limit, idle cleanup
+│   │   │   ├── pdf.service.js          # text extraction + limits
+│   │   │   ├── ingest.service.js       # extract → redact → split → embed → store → wipe
+│   │   │   ├── vectorStore.service.js  # in-memory vector search + embeddings
+│   │   │   └── chat.service.js         # the RAG pipeline
 │   │   └── utils/
-│   │       ├── AppError.js                # Operational error class with HTTP status and code
-│   │       ├── piiRedactor.js             # Regex + Luhn-based PII and secret redaction
-│   │       └── promptGuard.js             # Injection scanning, context boundary wrapping, output cleanup
-│   ├── tests/                             # Unit & API integration tests (node:test + supertest)
-│   ├── uploads/                           # Local uploads folder (unused; uploads stay in memory)
-│   ├── Dockerfile
-│   ├── .dockerignore
-│   └── package.json
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx                        # Main workspace state, auth/guest routing, theme persistence
-│   │   ├── main.jsx                       # React entry point
-│   │   ├── index.css                      # Warm Paper (Light) & Warm Obsidian (Dark) layout styles
-│   │   ├── components/
-│   │   │   ├── AuthPage.jsx               # Frontend-only Login / Signup page with guest access
-│   │   │   ├── ChatPanel.jsx              # Chat message list, source citations, regenerate, composer
-│   │   │   ├── DocumentViewer.jsx         # Drag-and-drop PDF upload, live preview iframe, metadata view
-│   │   │   ├── Icons.jsx                  # Reusable inline SVG icon components
-│   │   │   ├── Sidebar.jsx                # Collapsible sidebar, document list, search, query history
-│   │   │   └── TopBar.jsx                 # Active file indicator, API status, Clear Workspace, theme toggle
-│   │   └── services/
-│   │       └── api.js                     # Fetch client with workspace headers and ApiError normalization
-│   ├── index.html
-│   ├── vite.config.js                     # Vite config with /api -> http://localhost:5000 dev proxy
-│   ├── nginx.conf                         # Nginx SPA routing and /api/ reverse proxy
-│   ├── Dockerfile
-│   ├── .dockerignore
-│   └── package.json
-├── docs/
-│   └── code0_log.md                       # AI-assisted security review log
-├── docker-compose.yml                     # MongoDB 7, hardened backend, and Nginx frontend stack
-├── .env                                   # Root environment variables (not committed)
-└── Readme.MD
+│   │       ├── AppError.js             # errors that are safe to show users
+│   │       ├── piiRedactor.js          # PII / secret masking
+│   │       └── promptGuard.js          # injection scan, untrusted-data wrapper, output cleanup
+│   └── tests/
+├── frontend/                           # React app, nginx.conf, Dockerfile
+├── docs/CODE0_LOG.md                   # AI-assisted development log
+├── docker-compose.yml                  # MongoDB + backend + nginx frontend
+├── docker-compose.dev.yml              # publishes MongoDB on 127.0.0.1:27018 for local dev
+└── .env                                # your settings (never committed)
 ```
 
 ---
 
-## Request Flow (Document Ingest & Chat)
+## API
 
-1. **Upload (`POST /api/documents/upload`)**: Multer buffers up to 5 PDFs (`<= 10 MB` each) in RAM and verifies `%PDF-` magic bytes.
-2. **Ingest (`ingest.service.js`)**: `pdf.service.js` extracts per-page text → `piiRedactor.js` masks sensitive data → `RecursiveCharacterTextSplitter` splits text into chunks → `vectorStore.service.js` embeds and indexes chunks under the workspace ID → `file.buffer.fill(0)` wipes raw PDF bytes from memory.
-3. **Chat (`POST /api/chat`)**: `promptGuard.js` validates the question → `vectorStore.service.js` retrieves matching chunks → `screenChunks` drops injection attempts → `ChatGroq` generates a grounded answer → `piiRedactor` + `sanitizeOutput` sanitize the final reply and return `{ answer, sources }`.
-
----
-
-## API Endpoints
-
-| Method | Endpoint | Auth Headers | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | None | Health check (`{ "status": "ok" }`) |
-| `POST` | `/api/documents/upload` | Optional (`x-workspace-id`, `x-workspace-token`) | Upload 1–5 PDFs; creates a new workspace on first upload |
-| `GET` | `/api/documents` | Required | List documents in the current workspace |
-| `DELETE` | `/api/documents/:docId` | Required | Delete a document and its vector chunks |
-| `POST` | `/api/chat` | Required | Ask a question grounded in uploaded workspace PDFs |
-| `DELETE` | `/api/workspace` | Required | Wipe all vectors and session data for the workspace |
+| `GET` | `/api/health` | none | health check |
+| `POST` | `/api/documents/upload` | optional | upload 1–5 PDFs (form field `files`); the first upload creates the workspace and returns the token **once** |
+| `GET` | `/api/documents` | required | list PDFs in the workspace |
+| `DELETE` | `/api/documents/:docId` | required | delete one PDF and its chunks |
+| `POST` | `/api/chat` | required | `{ "question": "..." }` → `{ answer, sources }` |
+| `DELETE` | `/api/workspace` | required | wipe everything for this workspace |
+
+Auth = headers `x-workspace-id` and `x-workspace-token`. The frontend keeps them in `sessionStorage` (survives refresh, cleared when the tab closes).
 
 ---
 
-## Setup and Installation
+## Setup
 
-### Prerequisites
-- **Node.js v22+** and **npm** (or **Docker Desktop** for containerized run)
-- A **Groq API key** (`GROQ_API_KEY`)
-
-### 1. Clone and Install Dependencies
+**Requirements:** Node.js 22+, a [Groq API key](https://console.groq.com), and Docker Desktop (for MongoDB / the full stack).
 
 ```powershell
 git clone https://github.com/sonam-yadav04/TalkDoc.git
 cd TalkDoc
-
-cd backend
-npm install
-
-cd ..\frontend
-npm install
+cd backend;  npm install
+cd ..\frontend; npm install
 ```
 
-### 2. Environment Variables
-
-Create a `.env` file in the **project root** (`TalkDoc/.env`):
+### Environment variables (`TalkDoc/.env`)
 
 ```env
 PORT=5000
 CLIENT_ORIGIN=http://localhost:5173
-GROQ_API_KEY=gsk_your_groq_api_key
+GROQ_API_KEY=gsk_your_key
 GROQ_LLM_MODEL=llama-3.3-70b-versatile
 WORKSPACE_IDLE_MINUTES=30
 
-# Used by Docker Compose for MongoDB 7
+# "memory" (default) or "mongo"
+WORKSPACE_STORE=memory
+
+# Used by Docker Compose for MongoDB. Letters and digits only.
 MONGO_USER=talkdoc
-MONGO_PASS=your_alphanumeric_password
+MONGO_PASS=your_password
+
+# Needed only when WORKSPACE_STORE=mongo and the backend runs on your PC (not in Docker)
+MONGO_URI=mongodb://talkdoc:your_password@localhost:27018/talkdoc?authSource=admin
 ```
 
-> **Important:** Never commit `.env` or API keys to version control.
+Optional: `OPENAI_API_KEY` switches embeddings from the built-in local ones to OpenAI. Never commit `.env`.
 
 ---
 
-## Running the Application
+## Running
 
-### Option A: Local Development (Vite + Node)
-
-Run backend and frontend in separate terminals:
+### A. Local development
 
 ```powershell
-# Terminal 1 — Backend (http://localhost:5000)
-cd backend
-npm run dev
+# MongoDB only (publishes it on 127.0.0.1:27018)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d mongo
 
-# Terminal 2 — Frontend (http://localhost:5173)
-cd frontend
-npm run dev
+# Terminal 1 – backend  (http://localhost:5000)
+cd backend; npm run dev
+
+# Terminal 2 – frontend (http://localhost:5173, proxies /api to :5000)
+cd frontend; npm run dev
 ```
+For a quick run with no database at all, leave `WORKSPACE_STORE=memory` and skip the first command.
 
-Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests to `http://localhost:5000`.
-
-### Option B: Docker Compose (MongoDB + Backend + Nginx Frontend)
+### B. Docker Compose (MongoDB + backend + Nginx)
 
 ```powershell
 docker compose up -d --build
-docker compose ps
 ```
-
-Open `http://localhost:8080` in your browser.
+Open http://localhost:8080. Only the frontend is published; the backend and MongoDB stay on Docker's internal network.
 
 ---
 
-## Running Tests & Verification
+## Tests
 
 ```powershell
-# Backend tests
 cd backend
-node --test tests/api.test.js tests/chat.test.js tests/pdf.service.test.js tests/promptGuard.test.js tests/vectorStore.test.js tests/piiRedactore.js tests/trustProxy.test.js
-
-# Frontend lint & production build
-cd ..\frontend
-npm run lint
-npm run build
+node --test
 ```
+Covers PII redaction, prompt guard, PDF parsing limits, vector search, workspace rules, ingest and chat pipelines, the full HTTP API (`supertest`), and the MongoDB store. The MongoDB tests run only when `MONGO_URI` is set, and they only touch records they create themselves. Tests use fake embeddings and a fake LLM, so they need no API keys or network.
 
-Quick health check:
-
-```powershell
-Invoke-RestMethod http://localhost:5000/api/health
-```
-
-Expected response: `status : ok`
+Quick check: `Invoke-RestMethod http://localhost:5000/api/health`
 
 ---
 
-## AI Development Experience — Using Code0
+## Known limitations (honest list)
 
-During the development of TalkDoc, **Code0** (the VS Code AI coding agent) was used to assist with security reviews and testing:
-
-1. **Security review of `src/app.js`** – Analyzed CORS configuration, rate-limit scoping, body-size limits, `trust proxy`, and global error handling.
-2. **Writing tests for `pdf.service.js`** – Defined test scenarios covering valid PDFs, page limits, empty/unreadable PDFs, and cleanup verification.
-3. **Diagnosing module resolution issues** – Identified missing `@langchain/classic` dependency and import paths in `vectorStore.test.js`.
-4. **Analyzing upload error handling** – Reviewed `AppError(502, ...)` paths in `ingest.service.js` and failure causes.
+- **Chunks and vectors are in server memory.** After a restart, document search is empty. In MongoDB mode the PDF list may still show files whose searchable text is gone, so those PDFs must be re-uploaded. Persistent vectors (e.g. ChromaDB) are the planned next step.
+-`OpenAIEmbeddings` is better if a key is available. The `minScore` threshold (0.25) was not calibrated on a large set of documents.
+- **Answers are not verified for hallucination.** We reduce the risk (relevance threshold, strict system prompt, temperature 0, cited sources) but do not check the answer against the text.
+- **Not encrypted at rest.** In MongoDB mode, PDF details (not text) and token hashes are stored as plain database records.
+- **Login/Signup in the UI is frontend-only.** Real accounts are not implemented; identity is the anonymous workspace token.
+- **Single server.** Rate limits and sessions assume one backend instance (Redis rate limiting is a future step).
 
 ---
 
-**Author:** `sonam-yadav04`
+## AI-assisted development (Code0)
+
+I used the Code0 VS Code extension for focused tasks. Each use is logged in [`docs/CODE0_LOG.md`](docs/CODE0_LOG.md) with the exact prompt, what Code0 did, what I verified myself, and the outcome.
+
+1. **Security review of `src/app.js`**: CORS, rate-limit scope, body limits, `trust proxy`, error handling.
+2. **Test scenarios for `pdf.service.js`**: valid PDFs, page limits, empty/unreadable files, cleanup.
+3. **Module-resolution debugging**: missing `@langchain/classic` dependency and import paths in `vectorStore.test.js`.
+4. **Upload error-handling review**: `AppError(502, …)` paths in `ingest.service.js`.
+5. **First draft of this README**: Code0 wrote the first version. I then rewrote it to match the current code (MongoDB storage, the store design) and to add an honest limitations list, checking each claim against the real project.
+
+---
+
+**Author:** [sonam-yadav04](https://github.com/sonam-yadav04)
