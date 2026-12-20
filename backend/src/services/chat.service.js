@@ -1,4 +1,4 @@
-import { ChatOpenAI } from "@langchain/openai";
+import { ChatGroq } from "@langchain/groq";
 import { SystemMessage, HumanMessage } from "@langchain/core/messages";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
@@ -20,12 +20,12 @@ Rules you must always follow:
 
 let sharedLlm;
 function getLlm() {
-  sharedLlm ??= new ChatOpenAI({
-    apiKey: env.openai.apiKey,
-    model: env.openai.chatModel,
+  sharedLlm ??= new ChatGroq({
+    apiKey: env.groq.apiKey,
+    model: env.groq.chatModel,
     temperature: 0,
     maxTokens: 500,
-    timeout: 30_000,
+    maxRetries: 1,
   });
   return sharedLlm;
 }
