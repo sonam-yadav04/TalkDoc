@@ -43,7 +43,7 @@ export const env = Object.freeze({
     chunkSize: 1000,
     chunkOverlap: 150,
     topK: 4,
-    minScore: 0.25,
+    minScore: 0.20,
   }),
 
   mongoUri: process.env.MONGO_URI || "",

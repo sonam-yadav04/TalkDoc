@@ -2,6 +2,7 @@ import app from "./app.js";
 import { env, assertEnv } from "./config/env.js";
 import { startIdleSweeper } from "./services/workSpace.service.js"
 import { getVectorRepo } from "./services/vectorStore.service.js";
+import { connectMongo } from "./config/database.js"
 
 assertEnv();
 

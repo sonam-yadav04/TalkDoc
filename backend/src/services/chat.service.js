@@ -46,7 +46,9 @@ export async function askQuestion(workspaceId, rawQuestion, { vectorRepo = getVe
   let hits;
   try {
     hits = await vectorRepo.search(workspaceId, question, env.rag.topK);
+      console.log("scores:", hits.map((h) => h.score.toFixed(2)), "minScore:", env.rag.minScore);
   } catch {
+    console.error("[chat] search failed:", String(error.message).slice(0, 300));
     throw new AppError(502, "SEARCH_FAILED", "Could not search your documents right now. Please try again.");
   }
   const relevant = hits.filter((hit) => hit.score >= env.rag.minScore).map((hit) => hit.doc);

@@ -36,6 +36,7 @@ async function ingestOne(workspaceId, file, vectorRepo) {
   try {
     await vectorRepo.addDocuments(workspaceId, docs);
   } catch {
+     console.error("[ingest] embedding failed:", String(error.message).slice(0, 300));
     throw new AppError(502, "EMBEDDING_FAILED", "Could not process this document right now. Please try again.");
   }
 
