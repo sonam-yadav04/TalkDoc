@@ -4,8 +4,7 @@
 
 > Built as a software developer intern assessment. Security was the top priority; every design choice below is explained so I can defend it.
 
-<!-- TODO: add screenshots in docs/screenshots/ and link them here -->
-<!-- ![Workspace](docs/screenshots/workspace.png) -->
+![TalkDoc Workspace with PDF Preview and Cited Q&A](docs/screenshots/Screenshot%202026-12-21%20104405.png)
 
 ---
 
@@ -19,6 +18,35 @@
 - **Instant delete**: `DELETE /api/workspace` wipes the workspace; idle workspaces are removed automatically after 30 minutes.
 - **MongoDB storage** (optional switch): workspace records and PDF details are saved in MongoDB.
 - **Hardening**: helmet, CORS allow-list, rate limits (global, upload, chat), 10 KB JSON limit, raw PDF bytes zeroed after ingestion, read-only Docker container.
+
+---
+
+## Screenshots
+
+### 1. Workspace & Cited Q&A
+Live PDF preview alongside grounded answers, clickable page citations (`p.1`, `p.3`), and restricted-credential protection:
+
+![Workspace PDF Preview and Cited Answers](docs/screenshots/Screenshot%202026-12-21%20104405.png)
+
+### 2. Grounded Retrieval & Out-of-Scope Rejection
+Answers questions directly from uploaded PDFs and refuses unrelated questions instead of hallucinating:
+
+![Grounded Answers and Out-of-Scope Rejection](docs/screenshots/Screenshot%202026-12-21%20104650.png)
+
+### 3. Prompt-Injection Defence
+Detects and blocks instruction-override attempts before calling the LLM:
+
+![Prompt Injection Defence](docs/screenshots/Screenshot%202026-12-21%20104848.png)
+
+### 4. Empty Workspace State
+Initial workspace ready for drag-and-drop or file-picker PDF upload (up to 5 PDFs, 10 MB each):
+
+![Empty Workspace State](docs/screenshots/Screenshot%202026-12-21%20104923.png)
+
+### 5. Sign In & Sign Up (Frontend UI with Guest Access)
+| Sign In | Sign Up |
+|---|---|
+| ![Sign In Page](docs/screenshots/Screenshot%202026-12-21%20104941.png) | ![Sign Up Page](docs/screenshots/Screenshot%202026-12-21%20104955.png) |
 
 ---
 
