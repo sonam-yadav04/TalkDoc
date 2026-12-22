@@ -44,14 +44,14 @@ export default function TopBar({
         </button>
 
         <span className="status-pill" title="Backend API status">
-          <span className={`status-dot ${healthStatus}`} />
+          {/* <span className={`status-dot ${healthStatus}`} />
           <span>
             {healthStatus === 'online'
               ? 'API Ready'
               : healthStatus === 'offline'
                 ? 'API Offline'
                 : 'Connecting...'}
-          </span>
+          </span> */}
         </span>
       </div>
 
